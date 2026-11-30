@@ -33,7 +33,7 @@ public class InventoryService {
     private final ProductOptionOptionQuantityRepository productOptionOptionQuantityRepository;
     private final InventoryRequirementCalculator inventoryRequirementCalculator;
 
-    @Transactional
+    @Transactional(noRollbackFor = InsufficientOptionStockException.class)
     public void deductStock(Order order) throws InsufficientOptionStockException {
         if (order == null) {
             throw new IllegalArgumentException("Order must not be null");

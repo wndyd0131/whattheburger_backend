@@ -6,6 +6,7 @@ import com.whattheburger.backend.domain.checkout.CheckoutAttempt;
 import com.whattheburger.backend.integration.support.AbstractStripeWebhookIntegrationTest;
 import com.whattheburger.backend.security.enums.Role;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
 import org.mockito.MockedStatic;
 import org.junit.jupiter.api.Test;
 
@@ -26,6 +27,7 @@ public class StripeWebhookWithRedisDownTest extends AbstractStripeWebhookIntegra
         }
     }
 
+    @DisplayName("Redis 서버 중단 상태에서도 Webhook을 통해 주문이 정상적으로 생성된다")
     @Test
     void paymentSuccess_whenRedisIsUnavailable_successfullyCreatesOrder() throws Exception {
         CountableScenario scenario = saveCountableScenario(50);

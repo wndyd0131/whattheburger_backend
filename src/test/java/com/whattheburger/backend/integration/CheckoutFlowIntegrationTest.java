@@ -10,6 +10,7 @@ import com.whattheburger.backend.service.CheckoutService;
 import com.whattheburger.backend.service.S3Service;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -51,6 +52,7 @@ class CheckoutFlowIntegrationTest extends BaseIntegrationTest {
         Mockito.reset(checkoutService);
     }
 
+    @DisplayName("주문 세션이 존재하지 않으면 결제 요청을 거부하고 Stripe 결제 세션을 생성하지 않는다")
     @Test
     void createCheckout_whenOrderSessionMissing_returns404AndNeverCreatesStripeSession() throws Exception {
         UUID missingOrderSessionId = UUID.randomUUID();
