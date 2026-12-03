@@ -3,9 +3,9 @@ package com.whattheburger.backend.service;
 import com.stripe.model.PaymentMethod;
 import com.whattheburger.backend.controller.dto.order.DeliveryOrderFormRequestDto;
 import com.whattheburger.backend.controller.dto.order.OrderFormRequestDto;
-import com.whattheburger.backend.controller.dto.order.PickupOrderFormRequestDto;
 import com.whattheburger.backend.controller.enums.OrderSortType;
 import com.whattheburger.backend.domain.*;
+import com.whattheburger.backend.domain.checkout.CheckoutAttempt;
 import com.whattheburger.backend.domain.enums.OrderStatus;
 import com.whattheburger.backend.domain.enums.OrderType;
 import com.whattheburger.backend.domain.enums.PaymentStatus;
@@ -34,6 +34,7 @@ import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -52,43 +53,60 @@ public class OrderService {
     private final OrderSessionFactory orderSessionFactory;
     private final OrderFactory orderFactory;
     private final InventoryService inventoryService;
+    private final CheckoutAttemptRepository checkoutAttemptRepository;
 
     public Order loadOrderByOrderId(Long orderId) {
         return orderRepository.findById(orderId)
                 .orElseThrow(() -> new OrderNotFoundException(orderId));
     }
 
-    public OrderSession updateOrderSession(OrderFormRequestDto orderFormRequestDto, UUID orderSessionId, Authentication authentication, UUID guestId) {
+    @Transactional
+    public CheckoutAttempt createCheckoutAttempt(
+            OrderFormRequestDto orderFormRequestDto,
+            UUID orderSessionId,
+            Authentication authentication,
+            UUID guestId
+    ) {
         OrderSession orderSession = orderSessionStorage.load(orderSessionId)
                 .orElseThrow(() -> new OrderSessionNotFoundException(orderSessionId.toString()));
 
-        if (orderFormRequestDto instanceof DeliveryOrderFormRequestDto deliveryFormRequest) {
-            orderSession.changeAddressInfo(
-                    deliveryFormRequest.streetAddr(),
-                    deliveryFormRequest.streetAddrDetail(),
-                    deliveryFormRequest.zipCode(),
-                    deliveryFormRequest.cityState()
-            );
-            orderSession.changeContactInfo(
-                    deliveryFormRequest.firstName(),
-                    deliveryFormRequest.lastName(),
-                    deliveryFormRequest.email(),
-                    deliveryFormRequest.phoneNum()
-            );
-            orderSessionStorage.save(orderSession);
-        } else if (orderFormRequestDto instanceof PickupOrderFormRequestDto pickUpFormRequest) {
-            orderSession.changeContactInfo(
-                    pickUpFormRequest.firstName(),
-                    pickUpFormRequest.lastName(),
-                    pickUpFormRequest.email(),
-                    pickUpFormRequest.phoneNum()
-            );
-            orderSession.changeETA(pickUpFormRequest.eta());
-            orderSessionStorage.save(orderSession);
-        } else {
+        if (!(orderFormRequestDto instanceof DeliveryOrderFormRequestDto deliveryFormRequest)) {
             throw new IllegalStateException();
         }
-        return orderSession;
+
+        UUID cartSessionId = cartService
+                .tryResolveSessionId(orderSession.getStoreId(), guestId, authentication)
+                .orElse(null);
+
+        CheckoutAttempt checkoutAttempt = CheckoutAttempt.builder()
+                .storeId(orderSession.getStoreId())
+                .userId(orderSession.getUserId())
+                .totalPrice(orderSession.getTotalPrice())
+                .orderType(orderSession.getOrderType())
+                .taxAmount(Optional.ofNullable(orderSession.getTaxAmount()).orElse(BigDecimal.ZERO))
+                .orderNote(orderSession.getOrderNote())
+                .paymentStatus(PaymentStatus.PENDING)
+                .contactInfo(new ContactInfo(
+                        deliveryFormRequest.firstName(),
+                        deliveryFormRequest.lastName(),
+                        deliveryFormRequest.email(),
+                        deliveryFormRequest.phoneNum()
+                ))
+                .addressInfo(new AddressInfo(
+                        deliveryFormRequest.streetAddr(),
+                        deliveryFormRequest.streetAddrDetail(),
+                        deliveryFormRequest.zipCode(),
+                        deliveryFormRequest.cityState()
+                ))
+                .guestId(guestId)
+                .discountType(orderSession.getDiscountType())
+                .orderStatusDuration(orderSession.getOrderStatusDuration())
+                .cartSessionId(cartSessionId)
+                .orderSessionId(orderSessionId)
+                .orderRecord(orderSession.getOrderSessionProducts())
+                .build();
+
+        return checkoutAttemptRepository.save(checkoutAttempt);
     }
 
     public Order saveOrder(Order order) {
@@ -177,13 +195,62 @@ public class OrderService {
 
     @Transactional
     public Order completePaidOrder(
-            OrderSession orderSession,
+            CheckoutAttempt checkoutAttempt,
             String checkoutSessionId,
             PaymentMethod paymentMethodObject
     ) throws NonRetryableOrderProcessingException {
-        Order order = buildOrderFromSession(orderSession);
-        order.updateOrderStatus(OrderStatus.CONFIRMING);
-        order.changePaymentStatus(PaymentStatus.PAID);
+        CheckoutAttempt persistedAttempt = checkoutAttemptRepository.findById(checkoutAttempt.getCheckoutAttemptId())
+                .orElseThrow(() -> new IllegalStateException("checkoutAttempt not found"));
+        return doCompletePaidOrder(persistedAttempt, checkoutSessionId, paymentMethodObject);
+    }
+
+    @Transactional
+    public Order completePaidOrderWithLock(
+            CheckoutAttempt checkoutAttempt,
+            String checkoutSessionId,
+            PaymentMethod paymentMethodObject
+    ) {
+        CheckoutAttempt attempt = checkoutAttemptRepository.findByIdForUpdate(checkoutAttempt.getCheckoutAttemptId())
+                .orElseThrow(() -> new IllegalStateException("checkoutAttempt not found"));
+
+        if (attempt.getPaymentStatus() == PaymentStatus.PAID
+                || attempt.getPaymentStatus() == PaymentStatus.REFUNDED) {
+            return null;
+        }
+        if (attempt.getPaymentStatus() == PaymentStatus.REFUND_PENDING) {
+            return null;
+        }
+
+        try {
+            return doCompletePaidOrder(attempt, checkoutSessionId, paymentMethodObject);
+        } catch (NonRetryableOrderProcessingException e) {
+            attempt.changePaymentStatus(PaymentStatus.REFUND_PENDING);
+            checkoutAttemptRepository.save(attempt);
+            return null;
+        }
+    }
+
+    @Transactional
+    public void markCheckoutAttemptRefunded(UUID checkoutAttemptId) {
+        CheckoutAttempt checkoutAttempt = checkoutAttemptRepository.findById(checkoutAttemptId)
+                .orElseThrow(() -> new IllegalStateException("checkoutAttempt not found"));
+        if (checkoutAttempt.getPaymentStatus() == PaymentStatus.REFUNDED) {
+            return;
+        }
+        checkoutAttempt.changePaymentStatus(PaymentStatus.REFUNDED);
+        checkoutAttemptRepository.save(checkoutAttempt);
+    }
+
+    private Order doCompletePaidOrder(
+            CheckoutAttempt persistedAttempt,
+            String checkoutSessionId,
+            PaymentMethod paymentMethodObject
+    ) throws NonRetryableOrderProcessingException {
+        persistedAttempt.changePaymentStatus(PaymentStatus.PAID);
+        checkoutAttemptRepository.save(persistedAttempt);
+
+        Order order = buildOrderFromCheckoutAttempt(persistedAttempt);
+        order.changePaymentStatus(persistedAttempt.getPaymentStatus());
         applyCardInfo(order, paymentMethodObject);
         order.changeCheckoutSessionId(checkoutSessionId);
         try {
@@ -192,6 +259,15 @@ public class OrderService {
             throw new NonRetryableOrderProcessingException(e);
         }
         return saveOrder(order);
+    }
+
+    private Order buildOrderFromCheckoutAttempt(CheckoutAttempt checkoutAttempt) {
+        Long storeId = checkoutAttempt.getStoreId();
+        Long userId = checkoutAttempt.getUserId();
+        log.info("checkoutAttempt.userId: {}", userId);
+        User user = userService.loadUserById(userId);
+        Store store = storeService.loadStoreById(storeId);
+        return orderFactory.createFromCheckoutAttempt(checkoutAttempt, user, store);
     }
 
     private Order buildOrderFromSession(OrderSession orderSession) {
