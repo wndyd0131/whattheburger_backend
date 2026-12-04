@@ -22,17 +22,6 @@
 ### 프론트엔드 저장소
   - [https://github.com/wndyd0131/whattheburger_frontend](https://github.com/wndyd0131/whattheburger_frontend)
 
-### 주요 기능
-
-- 프랜차이즈 매장 검색 및 선택
-- 상품 커스터마이징 (옵션, 수량 등)
-- Redis 기반 장바구니
-- 주문 스냅샷 생성
-- Stripe 결제
-- Webhook 기반 주문 생성
-- WebSocket 기반 실시간 주문 상태 조회
-- 주문 내역 조회
-
 ### **기술 스택**
 
 #### **백엔드**
@@ -83,8 +72,19 @@
 ![image.png](docs/image%201.png)
 
 ---
-# 2. 핵심 기능
+# 2. 주요 기능
 회원 가입 / 매장 선택 / 메뉴 커스터마이징 / 장바구니 / 주문 / 결제 / 실시간 주문 추적
+
+상세:
+- 회원 가입
+- 매장 검색 및 선택
+- 메뉴 커스터마이징
+- Redis 기반 장바구니
+- 주문 스냅샷 생성
+- Stripe 결제
+- Webhook 기반 주문 생성
+- WebSocket 기반 실시간 주문 상태 조회
+- 주문 내역 조회
 
 # 3. 시스템 아키텍처
 ## 3-1. 인프라 아키텍처
