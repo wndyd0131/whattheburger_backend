@@ -1,9 +1,13 @@
 package com.whattheburger.backend.integration.support;
 
+import com.stripe.exception.ApiException;
 import com.stripe.model.PaymentIntent;
 import com.stripe.model.PaymentMethod;
+import com.stripe.model.Refund;
+import com.stripe.net.RequestOptions;
 import com.stripe.net.Webhook;
 import com.stripe.param.PaymentIntentRetrieveParams;
+import com.stripe.param.RefundCreateParams;
 import org.mockito.MockedStatic;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -13,6 +17,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
@@ -75,9 +80,10 @@ public class StripeWebhookTestSupport {
         PaymentMethod paymentMethod = mock(PaymentMethod.class);
 
         when(paymentIntent.getPaymentMethodObject()).thenReturn(paymentMethod);
+        when(paymentIntent.getId()).thenReturn(paymentIntentId);
 
         mockedStatic.when(() -> PaymentIntent.retrieve(
-                eq(paymentIntentId),
+                anyString(),
                 any(PaymentIntentRetrieveParams.class),
                 isNull()
         )).thenReturn(paymentIntent);
@@ -90,5 +96,33 @@ public class StripeWebhookTestSupport {
                 .header("Stripe-Signature", signature)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(payload));
+    }
+
+    public static String expectedRefundIdempotencyKey(String paymentIntentId) {
+        return "refund:" + paymentIntentId;
+    }
+
+    public MockedStatic<Refund> mockRefundCreateSuccess() {
+        MockedStatic<Refund> mockedStatic = mockStatic(Refund.class);
+        Refund refund = mock(Refund.class);
+        mockedStatic.when(() -> Refund.create(any(RefundCreateParams.class), any(RequestOptions.class)))
+                .thenReturn(refund);
+        return mockedStatic;
+    }
+
+    public MockedStatic<Refund> mockRefundCreateFailThenSuccess() {
+        MockedStatic<Refund> mockedStatic = mockStatic(Refund.class);
+        Refund refund = mock(Refund.class);
+        ApiException failure = new ApiException(
+                "simulated refund API failure",
+                "req_test_refund",
+                "api_error",
+                500,
+                null
+        );
+        mockedStatic.when(() -> Refund.create(any(RefundCreateParams.class), any(RequestOptions.class)))
+                .thenThrow(failure)
+                .thenReturn(refund);
+        return mockedStatic;
     }
 }
