@@ -1,13 +1,6 @@
-# Whattheburger (Fast Food Order System)
-
 <!-- <p align="center">
   <b><a href="#korean">🇰🇷 한국어 (KOR)</a></b> | <b><a href="#english">🇺🇸 English (ENG)</a></b>
 </p> -->
-
-## 목차
-- [프로젝트 소개](#1-프로젝트-소개)
-- [핵심 설계](#2-핵심-설계-의사결정)
-- [상세 문서](#3-상세-문서)
 
 # 1. 프로젝트 개요
 
