@@ -99,7 +99,7 @@ public class InventoryTransactionTest extends BaseIntegrationTest {
     void givenInsufficientStock_whenCompletePaidOrder_thenMarksRefundPending() throws Exception {
         CountableScenario scenario = saveCountableScenario(5);
         User user = cartTestSupport.saveUser(Role.USER);
-        CheckoutAttempt checkoutAttempt = buildCheckoutAttempt(user, scenario);
+        CheckoutAttempt checkoutAttempt = saveCheckoutAttempt(user, scenario);
 
         String checkoutSessionId = UUID.randomUUID().toString();
         long prevOrderCount= orderRepository.count();
