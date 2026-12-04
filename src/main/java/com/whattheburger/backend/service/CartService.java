@@ -252,6 +252,14 @@ public class CartService {
         return cartList.getSessionId();
     }
 
+    public Optional<UUID> tryResolveSessionId(Long storeId, UUID guestId, Authentication authentication) {
+        try {
+            return Optional.of(getSessionId(getSessionKey(guestId, storeId, authentication)));
+        } catch (CartNotFoundException e) {
+            return Optional.empty();
+        }
+    }
+
     public void cleanUp(UUID sessionId) {
         cartSessionStorage.remove(sessionId);
     }
@@ -374,11 +382,11 @@ public class CartService {
                 productOptionMap
         );
 
-        productOptionRepository.findAllWithOptionIngredientsByIdIn(countableProductOptionIds) // update productOptionMap after fetch join
+        productOptionRepository.findAllWithOptionByIdIn(countableProductOptionIds) // update productOptionMap after fetch join
                 .forEach(productOption -> productOptionMap.put(productOption.getId(), productOption));
 
         Map<Long, ProductOptionOptionQuantity> quantityMap = productOptionOptionQuantityRepository
-                .findAllWithOptionQuantityIngredientsByIdIn(uncountablePooqIds)
+                .findAllWithOptionQuantityByIdIn(uncountablePooqIds)
                 .stream()
                 .collect(Collectors.toMap(ProductOptionOptionQuantity::getId, Function.identity()));
 

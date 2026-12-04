@@ -2,7 +2,9 @@ name: Deploy
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - develop
 
 defaults: # run from .
   run:
@@ -71,7 +73,7 @@ jobs:
                 echo "Health check passed"
                 exit 0
               fi
-              
+            
               echo "Waiting... ($i/30)"
               sleep 5
             done

@@ -81,7 +81,7 @@ class InventoryServiceTest {
         ProductOption productOption = buildProductOption(PRODUCT_OPTION_ID, INGREDIENT_ID, 3);
         StoreInventory storeInventory = buildStoreInventory(INGREDIENT_ID, 5);
 
-        when(productOptionRepository.findAllWithOptionIngredientsByIdIn(anyCollection()))
+        when(productOptionRepository.findAllWithOptionByIdIn(anyCollection()))
                 .thenReturn(List.of(productOption));
         when(storeInventoryRepository.findAllByStoreIdAndIngredientIdInForUpdate(STORE_ID, List.of(INGREDIENT_ID)))
                 .thenReturn(List.of(storeInventory));
@@ -103,7 +103,7 @@ class InventoryServiceTest {
         ProductOption productOption2 = buildProductOption(PRODUCT_OPTION_ID_2, INGREDIENT_ID, 4);
         StoreInventory storeInventory = buildStoreInventory(INGREDIENT_ID, 100);
 
-        when(productOptionRepository.findAllWithOptionIngredientsByIdIn(anyCollection()))
+        when(productOptionRepository.findAllWithOptionByIdIn(anyCollection()))
                 .thenReturn(List.of(productOption1, productOption2));
         when(storeInventoryRepository.findAllByStoreIdAndIngredientIdInForUpdate(STORE_ID, List.of(INGREDIENT_ID)))
                 .thenReturn(List.of(storeInventory));
@@ -113,6 +113,30 @@ class InventoryServiceTest {
         verify(storeInventoryRepository, times(1))
                 .findAllByStoreIdAndIngredientIdInForUpdate(STORE_ID, List.of(INGREDIENT_ID));
         assertEquals(100 - summedAmount, storeInventory.getCurrentStock());
+    }
+
+    @Test
+    void givenPaidOrderWithInsufficientSecondIngredient_whenDeductStock_thenThrowsWithoutMutatingAnyStock() {
+        Order order = buildPaidOrder(List.of(
+                countableOrderProduct(1, 2, PRODUCT_OPTION_ID, 3),
+                countableOrderProduct(1, 2, PRODUCT_OPTION_ID_2, 4)
+        ));
+        ProductOption productOption1 = buildProductOption(PRODUCT_OPTION_ID, INGREDIENT_ID, 3);
+        ProductOption productOption2 = buildProductOption(PRODUCT_OPTION_ID_2, INGREDIENT_ID_2, 4);
+        StoreInventory storeInventory1 = buildStoreInventory(INGREDIENT_ID, 100);
+        StoreInventory storeInventory2 = buildStoreInventory(INGREDIENT_ID_2, 5);
+
+        when(productOptionRepository.findAllWithOptionByIdIn(anyCollection()))
+                .thenReturn(List.of(productOption1, productOption2));
+        when(storeInventoryRepository.findAllByStoreIdAndIngredientIdInForUpdate(
+                STORE_ID,
+                List.of(INGREDIENT_ID, INGREDIENT_ID_2)
+        )).thenReturn(List.of(storeInventory1, storeInventory2));
+
+        assertThrows(InsufficientOptionStockException.class, () -> inventoryService.deductStock(order));
+
+        assertEquals(100, storeInventory1.getCurrentStock());
+        assertEquals(5, storeInventory2.getCurrentStock());
     }
 
     @Test
@@ -128,7 +152,7 @@ class InventoryServiceTest {
         StoreInventory storeInventory1 = buildStoreInventory(INGREDIENT_ID, 100);
         StoreInventory storeInventory2 = buildStoreInventory(INGREDIENT_ID_2, 100);
 
-        when(productOptionRepository.findAllWithOptionIngredientsByIdIn(anyCollection()))
+        when(productOptionRepository.findAllWithOptionByIdIn(anyCollection()))
                 .thenReturn(List.of(productOption1, productOption2));
         when(storeInventoryRepository.findAllByStoreIdAndIngredientIdInForUpdate(
                 STORE_ID,

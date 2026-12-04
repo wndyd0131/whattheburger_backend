@@ -39,11 +39,17 @@ src/**/resources/seeds
 src/**/resources/static
 src/**/resources/application.yml
 src/**/resources/application-dev.yml
+src/**/resources/local
 
 ### Personal ###
 note.txt
 
 ### VS Code ###
 .vscode/
+
+docs/json
+docs/private
+
+cache
 
 .env

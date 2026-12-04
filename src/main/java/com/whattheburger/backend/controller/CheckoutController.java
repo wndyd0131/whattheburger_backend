@@ -6,8 +6,7 @@ import com.stripe.model.checkout.Session;
 import com.stripe.net.Webhook;
 import com.whattheburger.backend.controller.dto.CheckoutResponseDto;
 import com.whattheburger.backend.controller.dto.order.OrderFormRequestDto;
-import com.whattheburger.backend.domain.checkout.IdempotencyStorage;
-import com.whattheburger.backend.domain.order.OrderSession;
+import com.whattheburger.backend.domain.checkout.CheckoutAttempt;
 import com.whattheburger.backend.service.CheckoutService;
 import com.whattheburger.backend.service.OrderService;
 import com.whattheburger.backend.service.WebhookService;
@@ -45,8 +44,9 @@ public class CheckoutController {
             @CookieValue(name = "guestId") UUID guestId,
             Authentication authentication
     ) {
-        OrderSession orderSession = orderService.updateOrderSession(formRequestDto, orderSessionId, authentication, guestId);
-        Session checkoutSession = checkoutService.createCheckoutSession(orderSession, guestId, authentication);
+        CheckoutAttempt checkoutAttempt = orderService.createCheckoutAttempt(
+                formRequestDto, orderSessionId, authentication, guestId);
+        Session checkoutSession = checkoutService.createCheckoutSession(checkoutAttempt, orderSessionId);
         String redirectUrl = checkoutSession.getUrl();
         log.info("URL {}", redirectUrl);
         return new ResponseEntity<>(
@@ -83,12 +83,15 @@ public class CheckoutController {
         }
 
         EventDataObjectDeserializer dataObjectDeserializer = event.getDataObjectDeserializer();
-        StripeObject stripeObject = null;
-        if (dataObjectDeserializer.getObject().isPresent()) {
-            stripeObject = dataObjectDeserializer.getObject().get();
-        } else {
-            return "";
-        }
+
+        StripeObject stripeObject = dataObjectDeserializer.getObject()
+                .orElseGet(() -> {
+                    try {
+                        return dataObjectDeserializer.deserializeUnsafe();
+                    } catch (Exception e) {
+                        throw new IllegalStateException("Unable to deserialize event", e);
+                    }
+                });
 
         Session session = (Session) stripeObject;
 

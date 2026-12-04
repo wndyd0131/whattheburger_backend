@@ -10,6 +10,7 @@ import com.whattheburger.backend.domain.Store;
 import com.whattheburger.backend.domain.StoreInventory;
 import com.whattheburger.backend.domain.StoreProduct;
 import com.whattheburger.backend.domain.User;
+import com.whattheburger.backend.domain.checkout.CheckoutAttempt;
 import com.whattheburger.backend.domain.enums.CountType;
 import com.whattheburger.backend.domain.enums.CustomRuleType;
 import com.whattheburger.backend.domain.enums.IngredientUnit;
@@ -27,6 +28,7 @@ import com.whattheburger.backend.security.enums.Role;
 import com.whattheburger.backend.service.InventoryService;
 import com.whattheburger.backend.service.OrderService;
 import com.whattheburger.backend.service.exception.cart.InsufficientOptionStockException;
+import com.whattheburger.backend.service.exception.order.NonRetryableOrderProcessingException;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.assertj.core.api.Assertions;
@@ -52,6 +54,8 @@ public class InventoryTransactionTest extends BaseIntegrationTest {
     OrderService orderService;
     @Autowired
     OrderRepository orderRepository;
+    @Autowired
+    CheckoutAttemptRepository checkoutAttemptRepository;
     @Autowired
     InventoryService inventoryService;
     @Autowired
@@ -92,10 +96,10 @@ public class InventoryTransactionTest extends BaseIntegrationTest {
     ) {}
 
     @Test
-    void givenInsufficientStock_whenCompletePaidOrder_thenSuccessfullyRollback() throws Exception {
+    void givenInsufficientStock_whenCompletePaidOrder_thenMarksRefundPending() throws Exception {
         CountableScenario scenario = saveCountableScenario(5);
         User user = cartTestSupport.saveUser(Role.USER);
-        OrderSession orderSession = buildOrderSession(user, scenario);
+        CheckoutAttempt checkoutAttempt = buildCheckoutAttempt(user, scenario);
 
         String checkoutSessionId = UUID.randomUUID().toString();
         long prevOrderCount= orderRepository.count();
@@ -103,14 +107,22 @@ public class InventoryTransactionTest extends BaseIntegrationTest {
         Long storeInventoryId = scenario.storeInventory.getId();
         Integer prevStock = scenario.storeInventory.getCurrentStock();
 
-        Assertions.assertThatThrownBy(() -> {
-            orderService.completePaidOrder(orderSession, checkoutSessionId, null);
-        }).isInstanceOf(InsufficientOptionStockException.class);
+        Order result = orderService.completePaidOrderWithLock(
+                checkoutAttempt, checkoutSessionId, null
+        );
+        assertThat(result).isNull();
 
         // Order should not be saved
         assertThat(orderRepository.count()).isEqualTo(prevOrderCount);
         // Stock should stay same
-        assertThat(storeInventoryRepository.findById(storeInventoryId).orElseThrow().getCurrentStock()).isEqualTo(prevStock);
+        assertThat(storeInventoryRepository.findById(storeInventoryId)
+                .orElseThrow().getCurrentStock())
+                .isEqualTo(prevStock);
+        // Refund pending status should be persisted
+        assertThat(checkoutAttemptRepository
+                .findById(checkoutAttempt.getCheckoutAttemptId())
+                .orElseThrow().getPaymentStatus())
+                .isEqualTo(PaymentStatus.REFUND_PENDING);
     }
 
     @Test
@@ -118,7 +130,7 @@ public class InventoryTransactionTest extends BaseIntegrationTest {
         String checkoutSessionId = UUID.randomUUID().toString();
         CountableScenario scenario = saveCountableScenario(50);
         User user = cartTestSupport.saveUser(Role.USER);
-        OrderSession orderSession = buildOrderSession(user, scenario);
+        CheckoutAttempt checkoutAttempt = buildCheckoutAttempt(user, scenario);
 
         orderRepository.save(Order.builder()
                 .store(scenario.store())
@@ -135,7 +147,7 @@ public class InventoryTransactionTest extends BaseIntegrationTest {
         Integer prevStock = scenario.storeInventory.getCurrentStock();
 
         assertThatThrownBy(() -> {
-            orderService.completePaidOrder(orderSession, checkoutSessionId, null);
+            orderService.completePaidOrderWithLock(checkoutAttempt, checkoutSessionId, null);
         }).isInstanceOf(DataIntegrityViolationException.class);
 
         // Order should not be saved
@@ -144,7 +156,7 @@ public class InventoryTransactionTest extends BaseIntegrationTest {
         assertThat(storeInventoryRepository.findById(storeInventoryId).orElseThrow().getCurrentStock()).isEqualTo(prevStock);
     }
 
-    private OrderSession buildOrderSession(User user, CountableScenario scenario) {
+    private CheckoutAttempt buildCheckoutAttempt(User user, CountableScenario scenario) {
         OrderSessionOption orderSessionOption = OrderSessionOption.builder()
                 .productOptionId(scenario.productOption().getId())
                 .countType(CountType.COUNTABLE)
@@ -164,19 +176,25 @@ public class InventoryTransactionTest extends BaseIntegrationTest {
                 .quantity(PRODUCT_QTY)
                 .name("Burger")
                 .productType(ProductType.ONLY)
+                .totalPrice(BigDecimal.valueOf(5.99))
                 .orderSessionCustomRules(List.of(orderSessionCustomRule))
                 .build();
 
-        return OrderSession.builder()
-                .sessionId(UUID.randomUUID())
+        CheckoutAttempt checkoutAttempt = CheckoutAttempt.builder()
                 .storeId(scenario.store().getId())
                 .userId(user.getId())
                 .orderType(OrderType.DELIVERY)
-                .orderStatus(OrderStatus.PENDING)
-                .paymentStatus(PaymentStatus.UNPAID)
                 .totalPrice(BigDecimal.valueOf(5.99))
-                .orderSessionProducts(List.of(orderSessionProduct))
+                .taxAmount(BigDecimal.ZERO)
+                .paymentStatus(PaymentStatus.PENDING)
+                .contactInfo(new ContactInfo("Test", "User", user.getEmail(), "5121234567"))
+                .addressInfo(new AddressInfo("123 Main", "Apt 1", "78701", "Austin, TX"))
+                .guestId(UUID.randomUUID())
+                .orderSessionId(UUID.randomUUID())
+                .orderRecord(List.of(orderSessionProduct))
                 .build();
+
+        return checkoutAttemptRepository.save(checkoutAttempt);
     }
 
     private CountableScenario saveCountableScenario(int initialStock) {
