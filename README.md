@@ -200,32 +200,31 @@ sequenceDiagram
     participant DB as MySQL
 
     Stripe->>API: checkout.session.completed
+    Note over API,DB: 트랜잭션 시작
     API->>DB: CheckoutAttempt FOR UPDATE
 
     alt 이미 PAID / REFUNDED / REFUND_PENDING
-        API-->>Stripe: 200 OK
-    else 처리 진행
-		    API->>DB: CheckoutAttempt → PAID
-        API->>API: Order 빌드 (PAID)
-        Note over API,DB: deductStock(Order)
-        API->>DB: ProductOption / POOQ 조회
-        API->>API: 재료별 필요량 집계 (정렬)
-        API->>DB: store_inventory PESSIMISTIC_WRITE (일괄 잠금)
-        API->>API: 전 재료 재고 검증
-        
+        Note over API: 주문 처리 생략
+    else PENDING
+        API->>API: 재고 검증 및 주문 처리
         alt 재고 충분
-            API->>DB: UPDATE store_inventory … CASE (일괄 차감)
-            API->>DB: INSERT Order
-            API-->>Stripe: 200 OK
+            API->>DB: 재고 차감 및 주문 저장
+            API->>DB: CheckoutAttempt → PAID
         else 재고 부족
             API->>DB: CheckoutAttempt → REFUND_PENDING
-            API-->>Stripe: 200 OK (트랜잭션 커밋 후)
-            API->>DB: CheckoutAttempt 재조회
-            API->>Stripe: Refund
-            API->>DB: CheckoutAttempt → REFUNDED
         end
-        API-->>Stripe: 200 OK
     end
+
+    Note over API,DB: 트랜잭션 커밋
+    API->>DB: CheckoutAttempt 재조회
+
+    opt REFUND_PENDING
+        API->>Stripe: 환불 API 요청
+        Stripe-->>API: 환불 성공
+        API->>DB: CheckoutAttempt → REFUNDED
+    end
+
+    API-->>Stripe: 200 OK
 ```
 
 # 4. 핵심 문제 해결
