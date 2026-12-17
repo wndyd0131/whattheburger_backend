@@ -1,8 +1,7 @@
 # 도메인 설계
 ## 1. 카탈로그
-
-### ERD
-
+### a. 상품 도메인
+#### ERD
 ```mermaid
 erDiagram
     category ||--o{ category : ""
@@ -101,7 +100,7 @@ erDiagram
 
 ```
 
-### 주요 엔티티
+#### 주요 엔티티
 
 | 엔티티 | 역할 |
 | --- | --- |
@@ -138,6 +137,130 @@ e.g. 버거 주문 시 "빵" 분류에서는 일반 빵, 브리오슈 빵, 없�
 - 최소 선택 개수
 - 최대 선택 개수
 - 화면 표시 순서
+
+### b. 상품 변동 제어
+#### ERD
+```mermaid
+erDiagram
+    product ||--o{ product_option : ""
+    product ||--o{ store_product : ""
+
+    options ||--o{ product_option : ""
+    custom_rule ||--o{ product_option : ""
+
+    store ||--o{ store_product : ""
+
+    store_product ||--o{ store_option_add : ""
+    store_product ||--o{ store_option_delta : ""
+
+    options ||--o{ store_option_add : ""
+    custom_rule ||--o{ store_option_add : ""
+
+    product_option ||--o{ store_option_delta : ""
+
+    product {
+        bigint product_id PK
+        varchar name
+        decimal price
+        varchar brief_info
+        varchar image_source
+        double calories
+        varchar product_type
+    }
+
+    product_option {
+        bigint product_option_id PK
+        bigint product_id FK
+        bigint option_id FK
+        bigint custom_rule_id FK
+        tinyint is_default
+        varchar count_type
+        int default_quantity
+        int max_quantity
+        decimal extra_price
+        int order_index
+    }
+
+    store {
+        bigint store_id PK
+        varchar branch
+        varchar city
+        varchar state
+        varchar zipcode
+        double latitude
+        double longitude
+    }
+
+    store_product {
+        bigint store_product_id PK
+        bigint store_id FK
+        bigint product_id FK
+        decimal override_price
+        tinyint is_active
+    }
+
+    store_option_add {
+        bigint store_option_add_id PK
+        bigint store_product_id FK
+        bigint option_id FK
+        bigint custom_rule_id FK
+        tinyint is_default
+        varchar count_type
+        int default_quantity
+        int max_quantity
+        decimal extra_price
+        int order_index
+    }
+
+    store_option_delta {
+        bigint store_option_delta_id PK
+        bigint store_product_id FK
+        bigint product_option_id FK
+        decimal override_price
+        varchar delta_type
+    }
+
+    options {
+        bigint option_id PK
+        varchar name
+        varchar image_source
+        double calories
+    }
+
+    custom_rule {
+        bigint custom_rule_id PK
+        varchar name
+        varchar custom_rule_type
+        int order_index
+        int min_selection
+        int max_selection
+    }
+```
+`product`, `product_option`, `custom_rule`등 테이블은 공통 카탈로그 정보입니다. 매장별 상품 구성 정보의 유연한 변경과 중복 제거를 위해 추가/변동을 관리하는 두 테이블 `store_option_delta`, `store_option_add` 를 사용합니다.
+- `store_option_delta`는 옵션의 정보를 변경할 수 있습니다.
+- `store_option_add`는 카탈로그에는 존재하지 않는 옵션을 매장에서 추가하도록 할 수 있습니다.
+
+#### 플로우 차트
+```mermaid
+flowchart TD
+    A[StoreProduct load] --> B[storeId 검증]
+    B --> C[storeOptionDeltas → Map by productOptionId]
+    C --> D[product.getProductOptions 순회]
+    D --> E{StoreOptionDelta 있음?}
+    E -->|OVERRIDE| F[extraPrice = overridePrice]
+    E -->|HIDDEN| G[extraPrice = null]
+    E -->|없음| H[extraPrice = productOption.extraPrice]
+    F --> I[ProductOption 필드로 OptionResponse 생성]
+    G --> I
+    H --> I
+    I --> J[optionResponses에 항상 add]
+```
+사용자가 매장의 특정 상품을 요청하면 상품의 옵션을 순회합니다. 이를 통해 `StoreOptionDelta` 객체에 접근하게 되고, 객체 존재 여부에 따라 옵션 정보를 덮어씁니다.
+
+1. 변동이 없으면: 공통 카탈로그의 `productOption` 정보를 반환합니다.
+2. 변동이 있으면: deltaType 필드를 확인해 `OVERRIDE`, `HIDDEN`등 변동 타입을 확인합니다.
+    1. `OVERRIDE`는 매장의 정보로 공통 카탈로그 정보를 덮어쓰는 것을 뜻합니다.
+    2. `HIDDEN`은 매장에서 공통 카탈로그 정보를 숨기는 것을 뜻합니다.
 
 ## 2. 상품 인벤토리
 

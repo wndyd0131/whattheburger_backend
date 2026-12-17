@@ -3,9 +3,8 @@
 ![System Architecture.drawio.png](System_Architecture.drawio.png)
 
 ## 서비스 구조
-```mermaid
 flowchart LR
-    USER[사용자]
+USER[사용자]
 
     subgraph CLIENT[Client]
         WEB[React Web]
@@ -16,14 +15,15 @@ flowchart LR
 
         subgraph BACKEND[Spring Boot Backend]
             API[REST API]
-            AUTH[Authentication<br/>JWT / Guest]
-            PRODUCT[Product]
-            ORDER[Order & Payment]
-            INVENTORY[Inventory]
-            STORE[Store]
-            WEBSOCKET[WebSocket]
-            ORDER_TRACKING[Order Tracking]
+            AUTH[Authentication]
+            USER_MOD[User]
             CART[Cart]
+            ORDER[Order / Order Session]
+            CHECKOUT[Checkout]
+            INVENTORY[Inventory]
+            PRODUCT[Product]
+            STORE[Store]
+            WS[WebSocket<br/>Order Tracking]
         end
 
         MYSQL[(MySQL)]
@@ -39,33 +39,36 @@ flowchart LR
     WEB <-->|WebSocket| NGINX
 
     NGINX --> API
-    NGINX --> WEBSOCKET
+    NGINX <--> WS
 
     API --> AUTH
-    API --> ORDER
-    API --> PRODUCT
-    API --> INVENTORY
-    API --> STORE
+    API --> USER_MOD
     API --> CART
+    API --> ORDER
+    API --> CHECKOUT
+    API --> PRODUCT
+    API --> STORE
 
-    WEBSOCKET --> ORDER_TRACKING
+    CHECKOUT --> ORDER
+    ORDER --> INVENTORY
+    WS --> ORDER
 
     AUTH --> MYSQL
+    USER_MOD --> MYSQL
     PRODUCT --> MYSQL
-    ORDER --> MYSQL
     STORE --> MYSQL
     INVENTORY --> MYSQL
+    ORDER -->|Order / CheckoutAttempt| MYSQL
+    CHECKOUT -->|결제 처리 상태| MYSQL
 
-    API --> REDIS
-    ORDER --> REDIS
     CART --> REDIS
+    ORDER -->|Order Session| REDIS
 
-    API --> S3
-    API --> MAPBOX
+    PRODUCT --> S3
+    STORE -->|이동 거리 및 시간| MAPBOX
 
-    ORDER -->|Checkout 생성| STRIPE
+    CHECKOUT -->|결제 세션 생성 및 환불| STRIPE
     STRIPE -->|Webhook| NGINX
-```
 
 ## 서비스 저장소
 ```mermaid

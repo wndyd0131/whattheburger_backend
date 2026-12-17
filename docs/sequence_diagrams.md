@@ -90,87 +90,67 @@ sequenceDiagram
     React-->>User: Product added to bag
 ```
 
-## 3. 주문 생성 및 결제 요청
+## 3. 주문 세션 및 결제 요청
 ```mermaid
 sequenceDiagram
+    participant User as Client
+    participant API as Spring Boot
+    participant Redis as Redis
+    participant DB as MySQL
+    participant Stripe as Stripe
 
-    actor User
-    participant React
-    participant OrderService
-    participant CartService
-    participant CheckoutService
-    participant Redis
+    Note over User,Stripe: 주문 생성 및 결제
+    User->>API: POST order-session (장바구니 → 주문 세션)
+    API->>Redis: 장바구니 조회
+    API->>Redis: 주문 세션 저장
+    User->>API: POST checkout
+    API->>Redis: 주문 세션 조회
+    API->>DB: CheckoutAttempt 저장
+    API-->>User: 결제 URL
+    User->>Stripe: 결제 완료
+
+    Note over User,Stripe: Webhook 처리
+    Stripe->>API: checkout.session.completed
+    API->>DB: CheckoutAttempt 조회 (lock)
+    API->>DB: 재고 차감 + 주문 생성
+    API-->>Stripe: 200 OK
+```
+
+## 4. 주문 처리
+```mermaid
+sequenceDiagram
     participant Stripe
-    autonumber
+    participant API as Spring Boot
+    participant DB as MySQL
 
-    User->>React: Click "Checkout"
+    Stripe->>API: checkout.session.completed
+    Note over API,DB: 트랜잭션 시작
+    API->>DB: CheckoutAttempt FOR UPDATE
 
+    alt 이미 PAID / REFUNDED / REFUND_PENDING
+        Note over API: 주문 처리 생략
+    else PENDING
+        API->>API: 재고 검증 및 주문 처리
+        alt 재고 충분
+            API->>DB: 재고 차감 및 주문 저장
+            API->>DB: CheckoutAttempt → PAID
+        else 재고 부족
+            API->>DB: CheckoutAttempt → REFUND_PENDING
+        end
+    end
 
-    React->>OrderService: POST /order-session/store/{storeId}
-    OrderService->>CartService: Load cart
-    CartService-->>OrderService: Cart
-    OrderService->>OrderService: Build order session
-    OrderService->>Redis: Save order session
-    Redis-->>OrderService: Saved
-    OrderService-->>React: Order session created
+    Note over API,DB: 트랜잭션 커밋
+    API->>DB: CheckoutAttempt 재조회
 
-    User->>React: Enter delivery information<br/>Confirm checkout
-    React->>CheckoutService: POST /checkout/{orderSessionId}
+    opt REFUND_PENDING
+        API->>Stripe: 환불 API 요청
+        Stripe-->>API: 환불 성공
+        API->>DB: CheckoutAttempt → REFUNDED
+    end
 
-    CheckoutService->>Redis: Load order session
-    Redis-->>CheckoutService: Order Session
-
-    CheckoutService->>Redis: Save Order Session
-    Redis-->>CheckoutService: Saved
-    CheckoutService->>Stripe: Create checkout session
-    Stripe-->>CheckoutService: Checkout URL
-
-    CheckoutService->>Redis: Save checkout session
-    Redis-->>CheckoutService: Saved
-
-    CheckoutService-->>React: Stripe redirect url
-
-    React->>Stripe: Redirect to checkout page
-    User->>Stripe: Complete payment
-
-    Stripe-->>React: Success URL
-    React-->>User: Loading Page
-    Stripe->>CheckoutService: Webhook (checkout.session.completed)
+    API-->>Stripe: 200 OK
 ```
 
-## 4. 결제 처리
-```mermaid
-sequenceDiagram
-
-    actor Stripe
-    participant CheckoutService
-    participant Redis
-    participant StockValidator
-    participant OrderService
-    participant InventoryService
-    participant OrderTrackingService
-    participant CartService
-    participant OrderSessionStorage
-    autonumber
-
-    Stripe->>CheckoutService: Webhook (checkout.session.completed)
-
-    CheckoutService->>Redis: Load Checkout Session
-    Redis-->>CheckoutService: Checkout Session
-
-    CheckoutService->>Redis: Load Order Session
-    Redis-->>CheckoutService: Order Session
-    CheckoutService->>Redis: Update Order Session Status
-    CheckoutService->>OrderService: Build Order
-    OrderService->>InventoryService: Deduct Stock
-    InventoryService-->>OrderService: Stock Deducted
-    OrderService-->>CheckoutService: Order
-
-    CheckoutService->>OrderTrackingService: Schedule Order Status Updates
-    CheckoutService->>CartService: Clean up Cart
-    CheckoutService->>OrderService: Add Order to Order Session
-    OrderService->>OrderSessionStorage: Update order id
-```
 ## 5. 실시간 주문 상태 조회
 ```mermaid
 sequenceDiagram

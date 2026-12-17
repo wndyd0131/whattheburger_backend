@@ -63,21 +63,21 @@
 ![image.png](docs/image.png)
 
 ![image.png](docs/image%201.png)
-
+---
+# 2. 핵심 성과
+- Redis 장애 및 주문 세션 유실 상황에서 주문 생성 검증
+- 중복 Webhook 요청에 대한 주문/환불 멱등성 확보
+- 재고 차감 API 병목 개선
+  - 부하 테스트 기준, 안정 처리 요청 유입량 90 → 130 iter/s 개선 (44.4% 증가)
+  - 동일 최대 130 iter/s 부하 테스트에서 JDBC Batch 대비 p95 66% 감소
 ---
 # 2. 주요 기능
-회원 가입 / 매장 선택 / 메뉴 커스터마이징 / 장바구니 / 주문 / 결제 / 실시간 주문 추적
-
-상세:
-- 회원 가입
 - 매장 검색 및 선택
-- 메뉴 커스터마이징
-- Redis 기반 장바구니
-- 주문 스냅샷 생성
-- Stripe 결제
-- Webhook 기반 주문 생성
-- WebSocket 기반 실시간 주문 상태 조회
-- 주문 내역 조회
+- 상품 카탈로그 및 메뉴 커스터마이징
+- 장바구니 및 주문 세션
+- 주문 및 결제
+- 재고 관리
+- 실시간 주문 추적
 
 # 3. 시스템 아키텍처
 ## 3-1. 인프라 아키텍처
@@ -97,15 +97,13 @@ flowchart LR
         subgraph BACKEND[Spring Boot Backend]
             API[REST API]
             AUTH[Authentication]
+            USER_MOD[User]
             CART[Cart]
-            ORDER[Order]
-            ORDER_SESSION[Order Session]
+            ORDER[Order / Order Session]
             CHECKOUT[Checkout]
-            CHECKOUT_ATTEMPT[Checkout Attempt]
             INVENTORY[Inventory]
             PRODUCT[Product]
             STORE[Store]
-            USER_MOD[User]
             WS[WebSocket<br/>Order Tracking]
         end
 
@@ -122,17 +120,18 @@ flowchart LR
     WEB <-->|WebSocket| NGINX
 
     NGINX --> API
-    NGINX --> WS
+    NGINX <--> WS
 
     API --> AUTH
+    API --> USER_MOD
     API --> CART
     API --> ORDER
+    API --> CHECKOUT
     API --> PRODUCT
     API --> STORE
-    API --> USER_MOD
-    API --> ORDER_SESSION
-    API --> CHECKOUT
 
+    CHECKOUT --> ORDER
+    ORDER --> INVENTORY
     WS --> ORDER
 
     AUTH --> MYSQL
@@ -140,19 +139,27 @@ flowchart LR
     PRODUCT --> MYSQL
     STORE --> MYSQL
     INVENTORY --> MYSQL
-    ORDER --> MYSQL
-    ORDER --> INVENTORY --> MYSQL
-    CHECKOUT --> CHECKOUT_ATTEMPT --> MYSQL
-		
+    ORDER -->|Order / CheckoutAttempt| MYSQL
+    CHECKOUT -->|결제 처리 상태| MYSQL
+
     CART --> REDIS
-    ORDER_SESSION --> REDIS
+    ORDER -->|Order Session| REDIS
 
     PRODUCT --> S3
-    STORE -->|거리/배달| MAPBOX
+    STORE -->|이동 거리 및 시간| MAPBOX
 
-    CHECKOUT --> STRIPE
+    CHECKOUT -->|결제 세션 생성 및 환불| STRIPE
     STRIPE -->|Webhook| NGINX
 ```
+|컴포넌트|	역할|
+|-|-|
+|Spring Boot|	주문, 결제, 재고, 상품 등의 비즈니스 로직 처리|
+|MySQL|	상품, 주문, 재고 및 결제 처리 상태 관리|
+|Redis|	장바구니 및 결제 전 주문 세션 관리|
+|Stripe|	외부 결제 및 환불 처리|
+|Nginx|	리버스 프록시 및 HTTPS 처리|
+|S3|	상품 이미지 저장|
+|Mapbox|	매장까지의 이동 거리 및 시간 계산|
 ## 3-3. 서비스 저장소
 ```mermaid
 flowchart TB
@@ -165,66 +172,6 @@ flowchart TB
     APP --> MYSQL
     APP --> REDIS
     APP --> S3
-```
-## 3-4. 주요 요청 흐름
-### a. 주문 생성 및 결제
-```mermaid
-sequenceDiagram
-    participant User as Client
-    participant API as Spring Boot
-    participant Redis as Redis
-    participant DB as MySQL
-    participant Stripe as Stripe
-
-    Note over User,Stripe: 주문 생성 및 결제
-    User->>API: POST order-session (장바구니 → 주문 세션)
-    API->>Redis: 장바구니 조회
-    API->>Redis: 주문 세션 저장
-    User->>API: POST checkout
-    API->>Redis: 주문 세션 조회
-    API->>DB: CheckoutAttempt 저장
-    API-->>User: 결제 URL
-    User->>Stripe: 결제 완료
-
-    Note over User,Stripe: Webhook 처리
-    Stripe->>API: checkout.session.completed
-    API->>DB: CheckoutAttempt 조회 (lock)
-    API->>DB: 재고 차감 + 주문 생성
-    API-->>Stripe: 200 OK
-```
-### b. 재고 차감
-```mermaid
-sequenceDiagram
-    participant Stripe
-    participant API as Spring Boot
-    participant DB as MySQL
-
-    Stripe->>API: checkout.session.completed
-    Note over API,DB: 트랜잭션 시작
-    API->>DB: CheckoutAttempt FOR UPDATE
-
-    alt 이미 PAID / REFUNDED / REFUND_PENDING
-        Note over API: 주문 처리 생략
-    else PENDING
-        API->>API: 재고 검증 및 주문 처리
-        alt 재고 충분
-            API->>DB: 재고 차감 및 주문 저장
-            API->>DB: CheckoutAttempt → PAID
-        else 재고 부족
-            API->>DB: CheckoutAttempt → REFUND_PENDING
-        end
-    end
-
-    Note over API,DB: 트랜잭션 커밋
-    API->>DB: CheckoutAttempt 재조회
-
-    opt REFUND_PENDING
-        API->>Stripe: 환불 API 요청
-        Stripe-->>API: 환불 성공
-        API->>DB: CheckoutAttempt → REFUNDED
-    end
-
-    API-->>Stripe: 200 OK
 ```
 
 # 4. 핵심 문제 해결
@@ -291,6 +238,9 @@ Order order = buildOrderFromCheckoutAttempt(persistedAttempt);
 
 #### 결과
 결제 완료 후 주문 생성에 필요한 데이터를 MySQL에 영속화하여 Redis 장애 및 세션 유실 상황에서도 주문 생성을 재시도할 수 있는 구조를 확보했습니다.
+
+### 상세 문서
+[주문 데이터 영속화](docs/order-data-durability.md)
 
 ---
 
@@ -409,6 +359,9 @@ Stripe Webhook은 실패 또는 타임아웃 시 동일 이벤트를 재전송�
 
 관련 테스트 코드:
 - [StripeWebhookTest.java](https://github.com/wndyd0131/whattheburger_backend/blob/main/src/test/java/com/whattheburger/backend/integration/StripeWebhookTest.java)
+
+### 상세 문서
+[주문/환불 멱등성](docs/payment-idempotency.md)
 
 ---
 
@@ -537,7 +490,7 @@ public int[] deductStockAtomicBatch(Long storeId, List<Long> ingredientIds, Map<
 }
 ```
 
-기존 반복 업데이트와는 달리 DB 왕복이 1번 발생하여 I/O 시간을 줄일 수 있습니다.
+기존에는 재료별 UPDATE를 개별적으로 실행했지만, JDBC Batch를 적용하여 여러 UPDATE를 묶어서 실행함으로써 반복적인 JDBC 호출 및 DB 통신 비용을 줄이고자 했습니다.
 
 ```bash
 # Datasource Proxy 결과
@@ -638,3 +591,17 @@ WHERE store_id = ?
 관련 테스트 코드
 - [InventoryServiceConcurrencyTest.java](https://github.com/wndyd0131/whattheburger_backend/blob/main/src/test/java/com/whattheburger/backend/integration/InventoryServiceConcurrencyTest.java)
 - [InventoryTransactionTest.java](https://github.com/wndyd0131/whattheburger_backend/blob/main/src/test/java/com/whattheburger/backend/integration/InventoryTransactionTest.java)
+
+### 상세 문서
+[재고 차감 성능 개선](docs/inventory-performance.md)
+
+# 기술 문서
+
+| 문서 | 내용 |
+| --- | --- |
+| [시스템 아키텍처](docs/architecture.md) | 인프라 및 시스템 구성 |
+| [도메인 설계](docs/domain_design.md) | ERD 및 데이터 모델링 |
+| [요청 흐름](docs/sequence_diagrams.md) | 주요 요청 시퀀스 |
+| [주문 데이터 영속화](docs/order-data-durability.md) | Redis 장애 및 데이터 유실 대응 |
+| [주문/환불 멱등성](docs/payment-idempotency.md) | 동시성 제어 및 재시도 안전성 |
+| [재고 차감 성능 개선](docs/inventory-performance.md) | 병목 분석 및 부하 테스트 |
