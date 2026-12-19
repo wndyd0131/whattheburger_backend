@@ -47,7 +47,7 @@ flowchart LR
    공통 카탈로그를 유지하면서 매장별 상품 구성 변경을 지원하기 위해 세 가지 구조를 비교했습니다.
 
    | 방식 | 한계 |
-       | --- | --- |
+   | --- | --- |
    | 단일 카탈로그 | 매장별 독립적인 구성 어려움 |
    | 매장별 테이블 복제 | 데이터 중복 및 동기화 부담 |
    | Catalog + Delta | 조회 및 병합 로직 복잡도 증가 |
@@ -83,7 +83,7 @@ flowchart LR
    장바구니는 상품 추가, 삭제 및 옵션 변경이 빈번하게 발생하는 임시 데이터입니다. 해당 특성을 고려하여 인메모리 기반의 읽기/쓰기와 TTL을 통한 자동 만료를 지원하는 Redis를 저장소로 선택했습니다. 또한 장바구니의 데이터 저장 범위를 다음과 같이 분리했습니다.
 
    | 저장소 | 관리 데이터 |
-       | --- | --- |
+   | --- | --- |
    | Redis | 상품 및 옵션 식별자, 수량, 사용자 선택 정보 |
    | MySQL | 상품 가격, 선택 규칙, 재고 등 원본 데이터 |
 
@@ -116,7 +116,7 @@ Stripe를 활용하여 외부 결제 시스템을 연동하고, Webhook을 통�
    결제 요청과 주문 생성 시점을 분리하고, 각 단계의 데이터 특성에 따라 별도의 데이터 모델을 사용했습니다.
 
    | 데이터 모델 | 역할 |
-       | --- | --- |
+   | --- | --- |
    | `OrderSession` | 결제 전 임시 주문 정보 관리 |
    | `CheckoutAttempt`  | 결제 시점의 주문 스냅샷, 사용자 입력 정보 및 결제 처리 상태 관리 |
    | `Order` | 결제 및 재고 차감이 정상적으로 처리된 주문 정보 관리 |
@@ -144,7 +144,7 @@ Stripe를 활용하여 외부 결제 시스템을 연동하고, Webhook을 통�
 - [OrderService.java](https://github.com/wndyd0131/whattheburger_backend/blob/main/src/main/java/com/whattheburger/backend/service/OrderService.java) — 주문 비즈니스 로직
 - [OrderTrackingService.java](https://github.com/wndyd0131/whattheburger_backend/blob/main/src/main/java/com/whattheburger/backend/service/OrderTrackingService.java) — 주문 추적 비즈니스 로직
 
-#### 5. 재고 관리
+## 5. 재고 관리
 
 패스트푸드 주문 시스템에서는 동일한 상품이라도 사용자가 선택한 옵션과 수량에 따라 실제 소모되는 재료와 수량이 달라집니다. 이러한 특성을 고려해 각 매장이 상품 단위가 아닌 재료 단위로 재고를 관리하도록 설계했습니다.
 
@@ -153,7 +153,7 @@ Stripe를 활용하여 외부 결제 시스템을 연동하고, Webhook을 통�
    사용자가 선택하는 옵션과 실제 소모되는 재료를 분리했습니다.
 
    | 데이터 모델 | 역할 |
-       | --- | --- |
+   | --- | --- |
    | `Ingredient` | 공통 재료 |
    | `StoreInventory` | 매장별 재료 보유량 |
    | `OptionIngredient` | `COUNTABLE` (개수 단위) 옵션에 필요한 재료 및 소모량 |
