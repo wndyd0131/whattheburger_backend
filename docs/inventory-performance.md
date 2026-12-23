@@ -26,12 +26,12 @@
         - 테스트 데이터는 매장, 상품, 주문 라인 수, 옵션 조합 변수가 있으며 모두 정해진 가중치가 있어 VU마다 확률적으로 선택하게 됩니다. 실험의 공정성을 최대화하기 위해서 고정 SEED로 입력값이 같도록 조정했습니다. 옵션 조합의 경우 해당 실험에서는 기본 조합만 사용했습니다.
 2. 테스트 결과
 
-   ![](docs/images/inventory-performance/k6_baseline.png)
+   ![k6_baseline](images/inventory-performance/k6_baseline.png)
 
    **전체 테스트 집계**
 
    | 지표 | 수치 |
-       | --- | --- |
+   | --- | --- |
    | p95 | 6,000ms |
    | p99 | 8,000ms |
    | dropped iteration | 696 |
@@ -45,7 +45,7 @@
 
 k6에서 응답 지연이 발생한 시점에 HikariCP의 Pending Connections가 최대 189까지 증가하는 현상을 확인했습니다. 또한 Usage Time과 Acquire Time이 함께 증가했습니다.
 
-![](docs/images/inventory-performance/hikaricp_baseline.png)
+![hikaricp_baseline](images/inventory-performance/hikaricp_baseline.png)
 
 커넥션 점유 시간이 함께 증가한 것을 확인하여, 커넥션 점유 시간을 줄이는 것이 커넥션 풀의 대기 부담을 완화할 수 있는 개선 방향이라고 판단했습니다.
 
@@ -120,11 +120,11 @@ Total=24 Select=17 Update=7 Insert=0 Delete=0
 
 **Fetch Join 적용 전 vs. 적용 후 비교 결과**
 
-![](docs/images/inventory-performance/k6_fetch_join_before.png)
 *Fetch Join 적용 전*
+![k6_fetch_join_before](images/inventory-performance/k6_fetch_join_before.png)
 
-![](docs/images/inventory-performance/k6_fetch_join_after.png)
 *Fetch Join 적용 후*
+![k6_fetch_join_after](images/inventory-performance/k6_fetch_join_after.png)
 
 
 | 지표 | Fetch Join 적용 전 | Fetch Join 적용 후 |
@@ -137,11 +137,12 @@ Total=24 Select=17 Update=7 Insert=0 Delete=0
 
 **HikariCP 지표**
 
-![](docs/images/inventory-performance/hikaricp_fetch_join_before.png)
 *Fetch Join 적용 전*
+![hikaricp_fetch_join_before](images/inventory-performance/hikaricp_fetch_join_before.png)
 
-![](docs/images/inventory-performance/hikaricp_fetch_join_after.png)
 *Fetch Join 적용 후*
+![hikaricp_fetch_join_after](images/inventory-performance/hikaricp_fetch_join_after.png)
+
 
 
 | 지표 | Fetch Join 적용 전 | Fetch Join 적용 후 |
@@ -160,7 +161,7 @@ Fetch Join 적용 이후 SELECT 실행 횟수가 스모크 테스트 기준 24�
 
 이에 추가적인 성능 개선을 위해 쓰기 단계에서 실행되는 UPDATE 쿼리의 횟수와 DB 접근 패턴을 분석했습니다.
 
-![](docs/images/inventory-performance/hikaricp_deduct_120.png)
+![hikaricp_deduct_120](images/inventory-performance/hikaricp_deduct_120.png)
 
 **기존 구현**
 
@@ -229,12 +230,12 @@ for (Long ingredientId : ingredientIds) {
     | 총 테스트 시간 | 12분 |
     
     **반복 Atomic Update vs. Batch Update 비교 결과**
+
+	*반복 Atomic Update*
+    ![k6_atomic_120](images/inventory-performance/k6_atomic_120.png)
     
-    ![](docs/images/inventory-performance/k6_atomic_120.png)
-    *반복 Atomic Update*
-    
-    ![](docs/images/inventory-performance/k6_batch_120.png)
     *Batch Update*
+    ![k6_batch_120](images/inventory-performance/k6_batch_120.png)
     
     | 지표 | 반복 Atomic Update | Batch Update |
     | --- | --- | --- |
@@ -270,7 +271,7 @@ for (Long ingredientId : ingredientIds) {
     
     이에 DB 내부의 SQL 실행 횟수까지 줄이기 위해 단일 multi-row `UPDATE` 방식의 성능을 추가로 검토했습니다.
 
-2. 비관적 락 적용
+1. 비관적 락 적용
 
    비관적 락 방식은 `SELECT FOR UPDATE`문으로 미리 필요한 재고에 대한 락을 확보한 다음에 애플리케이션 로직을 통해 검증 및 차감을 할 수 있습니다. 재고 검증 전에 잠금을 획득하기 때문에 락 보유시간이 비교적 길어질 가능성이 있지만, 단일 multi-row `UPDATE`를 통해 SQL 실행 비용을 줄일 수 있다는 점에서 처리 성능이 개선될 것이라는 가설을 세우고 실험해 보았습니다.
 
@@ -346,7 +347,7 @@ for (Long ingredientId : ingredientIds) {
    **검증**
 
    | 실행 계층 | Pessimistic Lock |
-       | --- | --- |
+   | --- | --- |
    | JDBC Update 횟수 | 1회 |
    | MySQL Update 횟수 | 1회 |
 
@@ -359,21 +360,20 @@ for (Long ingredientId : ingredientIds) {
    120 `iter/s` 를 안정적으로 처리하는 것을 확인한 뒤, 130 `iter/s` 로 요청 유입량을 올려 실험했습니다.
 
    | 항목 | 설정 |
-       | --- | --- |
+   | --- | --- |
    | 요청 유입량 | 10 → 50 → 100 → 130 iter/s |
    | 총 테스트 시간 | 12분 |
 
    **Batch Update vs. Pessimistic 비교 결과**
-   ![](docs/images/inventory-performance/k6_batch_130.png)
+
    *Batch Update*
-
-    ![](docs/images/inventory-performance/k6_pessimistic_130.png)
+   ![k6_batch_130](images/inventory-performance/k6_batch_130.png)
+   
    *Pessimistic Lock*
-
-   image.png
+   ![k6_pessimistic_130](images/inventory-performance/k6_pessimistic_130.png)
 
    | 지표 | Batch Update | Pessimistic Lock |
-       | --- | --- | --- |
+   | --- | --- | --- |
    | p95 | 1,000ms | 340ms |
    | p99 | 3,000ms | 890ms |
    | Dropped Iterations | 없음 | 없음 |
