@@ -2,9 +2,6 @@
 
 ## 1-1. 문제 정의
 
-![order-data-durability-before](docs/images/order-data-durability/architecture_before.PNG)
-*변경 전 구조*
-
 주문에서 PG사의 결제로 이어지는 요청 흐름에서, 기존에는 주문 데이터를 Redis에서만 관리하도록 설계했습니다. 사용자가 주문할 상품을 모두 결정한 뒤, 그 시점의 주문 스냅샷을 저장해야 했기 때문입니다. 스냅샷은 영구 보존하는 데이터가 아닐 뿐더러, 아직 준결정 상태이기 때문에 수정 가능성이 존재해 TTL을 지원하고 메모리 기반으로 I/O를 처리하는 Redis가 편의 및 성능 상 장점이 있다고 생각했습니다.
 
 이후 사용자가 개인 및 주소 정보를 폼으로 입력한 뒤 결제 버튼을 누르게 되며, 백엔드에서는 CheckoutService에서 폼 정보 저장과 함께 Stripe 세션을 생성하게 됩니다. Stripe 세션 생성에 성공하면 사용자는 redirect url을 통해 결제를 시도하게 되며, 결제에 성공하면 백엔드 Webhook에서 요청을 받아 주문을 처리합니다.
@@ -14,6 +11,10 @@
 *“이미 외부 시스템을 통해 결제가 확정됐지만, Redis 데이터가 도중에 손실되어 **돈만 빠지고 주문은 없는** 복구 불가능한 상태가 되는 문제가 발생할 수 있습니다.”*
 
 재시도에도 불구하고 다시 주문 생성 로직으로 이어지지 않을 경우, 비즈니스가 아닌 시스템 장애로 인한 환불로 이어지게 되며, 환불 과정에서 조차 장애가 발생하면 문제가 더욱 커지게 됩니다.
+
+![order-data-durability-before](images/order-data-durability/architecture_before.png)
+
+*<변경 전 구조>*
 
 ## 1-2. 원인 분석
 
@@ -110,8 +111,9 @@ Order order = buildOrderFromCheckoutAttempt(persistedAttempt);
 
 주문 스냅샷과 TTL은 여전히 필요하기 때문에 결제 전까지는 Redis에서 주문 세션을 관리하다가, 결제가 시도 되면 테이블에 데이터를 추가해 결제 단계에서 필요한 정보들을 DB에 영속화합니다.
 
-![order-data-durability-test](docs/images/order-data-durability/architecture_after.PNG)
-*변경 후 구조*
+![order-data-durability-test](images/order-data-durability/architecture_after.png)
+
+*<변경 후 구조>*
 
 **관련 코드:**
 
@@ -136,7 +138,7 @@ Order order = buildOrderFromCheckoutAttempt(persistedAttempt);
 
 통합 테스트로 다음 시나리오를 검증하며, Redis 장애로 인한 주문 생성 실패 방지 및 결제 시점에서 주문 생성 데이터 정합성 보장을 할 수 있었습니다.
 
-![order-data-durability-test](docs/images/order-data-durability/order-data-durability-test.PNG)
+![order-data-durability-test](images/order-data-durability/order-data-durability-test.PNG)
 
 | 검증 시나리오 | 검증 항목 | 결과 |
 | --- | --- | --- |
