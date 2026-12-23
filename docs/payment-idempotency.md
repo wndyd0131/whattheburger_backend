@@ -47,7 +47,7 @@ public Order completePaidOrder(...) throws NonRetryableOrderProcessingException 
 
 이 구조에서는 다음과 같은 문제가 발생할 수 있었습니다.
 
-![payment-idempotency-problem](docs/images/payment-idempotency/payment-idempotency-problem.png)
+![payment-idempotency-problem](images/payment-idempotency/payment-idempotency-problem.png)
 
 1. **중복 요청으로 인해 성공한 주문이 환불되는 문제**
 
@@ -299,24 +299,15 @@ public Order completePaidOrderWithLock(...) {
 
 개선한 구조의 동작을 확인하기 위해 다음 항목을 검증했습니다.
 
-![payment-idempotency-test](docs/images/payment-idempotency/payment-idempotency-test.png)
+![payment-idempotency-test](images/payment-idempotency/payment-idempotency-test.png)
 
 | 검증 시나리오 | 검증할 결과 | 결과 |
 | --- | --- | --- |
-| 동일 결제의 순차 Webhook 요청 | • 주문 1건 생성
-• 재고 1회 차감 | Pass |
-| 동일 결제의 동시 Webhook 요청 | • 주문 1건 생성 | Pass |
-| 환불 요청 실패 | • 주문 0건 생성
-• REFUND_PENDING 커밋
-• 재고 불변 | Pass |
-| 환불 요청 실패 후 재요청 성공 | • 첫 요청 시 주문 0건 생성
-• 첫 요청 시 REFUND_PENDING 커밋
-• 첫 요청 시 재고 불변
-• 1차 재요청 시점에서 Refund.create 총 2번 호출됨
-• 1차 재요청 성공 후 2차 재요청에서는 Refund.create를 호출하지 않음
-• 첫 요청과 재요청에서 동일한 멱등성 키 사용
-• 환불 성공 후 REFUNDED 상태 커밋 | Pass |
-| 정상 주문에서 재고 소진 후 재요청 | • 환불 메서드 호출 0회 | Pass |
+| 동일 결제의 순차 Webhook 요청 | 주문 1건 생성, 재고 1회 차감 | Pass |
+| 동일 결제의 동시 Webhook 요청 | 주문 1건 생성 | Pass |
+| 환불 요청 실패 | 주문 0건 생성, REFUND_PENDING 커밋, 재고 불변 | Pass |
+| 환불 요청 실패 후 재요청 성공 | **최초 요청:** 주문 0건 생성, REFUND_PENDING 커밋, 재고 불변 <br/><br/>**1차 재요청:** Refund.create 누적 2회 호출, 최초 요청과 동일한 멱등성 키 사용, REFUNDED 커밋 <br/><br/> **2차 재요청:** Refund.create 추가 호출 없음 | Pass |
+| 정상 주문에서 재고 소진 후 재요청 | 환불 메서드 호출 0회 | Pass |
 - Stripe 환불 API는 Mock으로 구성하여 환불 재시도 과정에서 동일한 멱등성 키 사용 여부와 결제 상태 변경을 검증했습니다.
 
 **구현 결과**
